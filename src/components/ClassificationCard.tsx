@@ -57,7 +57,9 @@ export const ClassificationCard: React.FC<ClassificationCardProps> = ({ capture,
         </Text>
       </View>
     );
-  } else if (capture.enhancementStatus === 'failed') {
+  } else if (capture.enhancementStatus === 'failed' && result?.status !== 'done') {
+    // A result is only stored alongside a failure by the demo override;
+    // re-queuing clears classification, so a stale result cannot show here.
     body = message(
       'Not classified: the analysis request failed. Check that the backend is running and reachable.',
       'danger',

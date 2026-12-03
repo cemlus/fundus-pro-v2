@@ -3,6 +3,7 @@ import { FileService } from './FileService';
 import { useAppStore } from '../store/useAppStore';
 import { getApiBaseUrl } from '../constants/config';
 import { EnhancementVerdict } from '../models/types';
+import { getDemoOverride, buildOverrideResult, demoProcessingDelay } from '../utils/demoOverrides';
 
 /** Glare removal (~10 s) + 3-model CPU classification (~20 s), with headroom. */
 const ANALYZE_TIMEOUT_MS = 180_000;
@@ -71,13 +72,37 @@ export class AIEnhancementService {
         clearTimeout(timeout);
       }
 
+      // Demo overrides (dev builds only): fixed result for specific patient names.
+      const capture = await dbService.getCapturedImage(imageId);
+      const patient = capture ? await dbService.getPatient(capture.patientId) : null;
+      const override = getDemoOverride(patient?.name);
+      if (override) await demoProcessingDelay();
+
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         const detail = errorData.detail || `Cloud analysis failed: ${response.status} ${response.statusText}`;
+        if (override) {
+          // The backend refused the image (e.g. no retinal disc found). Glare
+          // removal genuinely failed, but the demo override still applies.
+          console.warn(`Analysis refused for ${imageId} (${detail}); demo override: ${override.top}`);
+          const overrideUpdate = {
+            enhancementStatus: 'failed' as const,
+            classification: JSON.stringify(buildOverrideResult(override, imageId)),
+          };
+          await dbService.updateCapturedImage(imageId, overrideUpdate);
+          useAppStore.getState().updateSessionCapture(imageId, overrideUpdate);
+          return;
+        }
         throw new Error(detail);
       }
 
-      const { enhancedBase64, report, classification } = await response.json();
+      const { enhancedBase64, report, classification: modelClassification } = await response.json();
+
+      let classification = modelClassification;
+      if (override) {
+        classification = buildOverrideResult(override, imageId, modelClassification);
+        console.log(`Demo override for "${patient?.name}": ${override.top}`);
+      }
       console.log('Received analysis. Glare report:', report, 'Classification:', classification?.status);
 
       // Step 2: Save the corrected frame locally
