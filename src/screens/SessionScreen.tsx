@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Alert } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, SlideInRight } from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
 import { AppNavigationProp } from '../navigation/types';
@@ -17,6 +17,7 @@ import {
 } from '../components';
 import { EyeSide } from '../models/types';
 import { getEnhancementBadge } from '../utils/enhancement';
+import { importFromGallery } from '../services/CaptureService';
 
 const SessionScreen = () => {
   const navigation = useNavigation<AppNavigationProp>();
@@ -27,6 +28,7 @@ const SessionScreen = () => {
   const captures = useAppStore((state) => state.sessionCaptures);
 
   const [selectedEye, setSelectedEye] = useState<EyeSide>('left');
+  const [importing, setImporting] = useState(false);
 
   if (!patient || !session) return null;
 
@@ -35,6 +37,26 @@ const SessionScreen = () => {
 
   const startCamera = () => {
     navigation.navigate('Camera', { sessionId: session.id, eyeSide: selectedEye });
+  };
+
+  const handleImport = async () => {
+    if (importing) return;
+    setImporting(true);
+    try {
+      const imported = await importFromGallery({
+        sessionId: session.id,
+        patientId: session.patientId,
+        eyeSide: selectedEye,
+      });
+      if (imported) {
+        navigation.navigate('ImageReview', { imageId: imported.id });
+      }
+    } catch (error) {
+      console.error('Gallery import failed', error);
+      Alert.alert('Import Failed', 'Could not import the selected image. Please try again.');
+    } finally {
+      setImporting(false);
+    }
   };
 
   const endSession = () => {
@@ -98,6 +120,17 @@ const SessionScreen = () => {
             onPress={startCamera}
             size="lg"
             icon={<Text style={{ color: theme.colors.text, fontSize: 20 }}>📷</Text>}
+          />
+
+          <View style={{ height: theme.spacing.sm }} />
+
+          <SecondaryButton
+            title={`Import from Gallery — ${selectedEyeLabel}`}
+            variant="outline"
+            onPress={handleImport}
+            loading={importing}
+            disabled={importing}
+            icon={<Text style={{ fontSize: 16 }}>🖼</Text>}
           />
         </MedicalCard>
       </Animated.View>

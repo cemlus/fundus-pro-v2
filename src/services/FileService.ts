@@ -118,6 +118,29 @@ export class FileService {
   }
 
   /**
+   * Copies a file into permanent app storage WITHOUT touching the source.
+   * Used for gallery imports: the user's original photo must never be moved
+   * or deleted. Returns false on any failure (unlike moveFileToPermanentStorage).
+   */
+  static async copyFileToPermanentStorage(sourcePath: string, destPath: string): Promise<boolean> {
+    const src = sourcePath.replace('file://', '');
+    const dest = destPath.replace('file://', '');
+    try {
+      if (src.startsWith('/mock') || dest.startsWith('/mock')) return true;
+      if (!(await RNFS.exists(src))) {
+        console.warn(`Copy source does not exist at ${src}`);
+        return false;
+      }
+      await this.ensureDirectoryExists(dest.substring(0, dest.lastIndexOf('/')));
+      await RNFS.copyFile(src, dest);
+      return await RNFS.exists(dest);
+    } catch (e) {
+      console.error(`Failed to copy ${src} to ${dest}:`, e);
+      return false;
+    }
+  }
+
+  /**
    * Checks if a file exists.
    */
   static async fileExists(path: string): Promise<boolean> {

@@ -71,6 +71,8 @@ const ImageReviewScreen = () => {
   };
 
   const parsedMeta = parseMetadata();
+  // Captures made before gallery import existed have no `source`: treat as camera.
+  const isGalleryImport = parsedMeta?.source === 'gallery';
 
   // Honesty-gate verdict for the enhanced image (only meaningful once done)
   const isFlagged =
@@ -461,15 +463,40 @@ const ImageReviewScreen = () => {
                 <Text style={[styles.metaVal, { color: theme.colors.text }]}>{parsedMeta.patientId}</Text>
               </View>
               <View style={styles.metaItem}>
-                <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Zoom Level</Text>
-                <Text style={[styles.metaVal, { color: theme.colors.text }]}>{parsedMeta.zoomLevel}x</Text>
-              </View>
-              <View style={styles.metaItem}>
-                <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Torch Mode</Text>
+                <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Source</Text>
                 <Text style={[styles.metaVal, { color: theme.colors.text }]}>
-                  {parsedMeta.torchMode?.toUpperCase()}
+                  {isGalleryImport ? 'Gallery import' : 'In-app camera'}
                 </Text>
               </View>
+              {isGalleryImport ? (
+                <>
+                  <View style={styles.metaItem}>
+                    <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Original File</Text>
+                    <Text style={[styles.metaVal, { color: theme.colors.text }]} numberOfLines={1} ellipsizeMode="middle">
+                      {parsedMeta.originalFileName || '—'}
+                    </Text>
+                  </View>
+                  <View style={styles.metaItem}>
+                    <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Originally Taken</Text>
+                    <Text style={[styles.metaVal, { color: theme.colors.text }]}>
+                      {parsedMeta.originalTakenAt || 'Unknown'}
+                    </Text>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.metaItem}>
+                    <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Zoom Level</Text>
+                    <Text style={[styles.metaVal, { color: theme.colors.text }]}>{parsedMeta.zoomLevel}x</Text>
+                  </View>
+                  <View style={styles.metaItem}>
+                    <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Torch Mode</Text>
+                    <Text style={[styles.metaVal, { color: theme.colors.text }]}>
+                      {parsedMeta.torchMode?.toUpperCase()}
+                    </Text>
+                  </View>
+                </>
+              )}
               <View style={styles.metaItem}>
                 <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Device Hardware</Text>
                 <Text style={[styles.metaVal, { color: theme.colors.text }]}>{parsedMeta.deviceModel}</Text>
