@@ -2,6 +2,10 @@ import { dbService } from '../database/SQLiteService';
 import { FileService } from './FileService';
 import { useAppStore } from '../store/useAppStore';
 import { API_BASE_URL } from '../constants/config';
+import { EnhancementVerdict } from '../models/types';
+
+const parseVerdict = (status: unknown): EnhancementVerdict | null =>
+  status === 'ok' || status === 'review' || status === 'reject' ? status : null;
 
 export class AIEnhancementService {
   /**
@@ -10,15 +14,14 @@ export class AIEnhancementService {
   static async queueEnhancement(imageId: string, rawImagePath: string): Promise<void> {
     console.log(`Enqueuing image ${imageId} for AI enhancement`);
     
-    // Set status to queued in DB
-    await dbService.updateCapturedImage(imageId, {
-      enhancementStatus: 'queued',
-    });
-
-    // Update Zustand state
-    useAppStore.getState().updateSessionCapture(imageId, {
-      enhancementStatus: 'queued',
-    });
+    // Set status to queued and clear any verdict from a previous run
+    const queuedUpdate = {
+      enhancementStatus: 'queued' as const,
+      enhancementVerdict: null,
+      enhancementReport: null,
+    };
+    await dbService.updateCapturedImage(imageId, queuedUpdate);
+    useAppStore.getState().updateSessionCapture(imageId, queuedUpdate);
 
     // In a real app, this might trigger a background worker. 
     // Here we simulate the processing immediately for demonstration.
@@ -72,16 +75,24 @@ export class AIEnhancementService {
 
       console.log(`AI Enhancement complete for ${imageId}. Saved to ${enhancedPath}`);
 
-      await dbService.updateCapturedImage(imageId, {
-        enhancementStatus: 'done',
+      // Honesty-gate verdict: 'review'/'reject' mean the pipeline inpainted
+      // (invented) a large or diagnostically critical region. The image is
+      // still kept and viewable, but the UI must flag it.
+      const verdict = parseVerdict(report?.status);
+      if (verdict && verdict !== 'ok') {
+        console.warn(`Enhanced image ${imageId} flagged '${verdict}': ${report?.reason}`);
+      }
+
+      const doneUpdate = {
+        enhancementStatus: 'done' as const,
         enhancedImagePath: enhancedPath,
-      });
+        enhancementVerdict: verdict,
+        enhancementReport: report ? JSON.stringify(report) : null,
+      };
+      await dbService.updateCapturedImage(imageId, doneUpdate);
 
       // Synchronize changes to Zustand store immediately
-      useAppStore.getState().updateSessionCapture(imageId, {
-        enhancementStatus: 'done',
-        enhancedImagePath: enhancedPath,
-      });
+      useAppStore.getState().updateSessionCapture(imageId, doneUpdate);
 
     } catch (error) {
       console.error(`AI Enhancement failed for ${imageId}`, error);

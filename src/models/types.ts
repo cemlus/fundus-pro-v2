@@ -20,6 +20,13 @@ export type EyeSide = 'left' | 'right';
 export type UploadStatus = 'not_queued' | 'queued' | 'uploaded' | 'failed';
 export type EnhancementStatus = 'not_started' | 'queued' | 'processing' | 'done' | 'failed';
 
+/**
+ * Honesty-gate verdict from the deglare pipeline (backend report.status).
+ * 'review' = large repair, 'reject' = glare too large / on the macula —
+ * the enhanced image contains substantial inpainted (invented) retina.
+ */
+export type EnhancementVerdict = 'ok' | 'review' | 'reject';
+
 export interface CaptureImage {
   id: string;
   sessionId: string;
@@ -30,6 +37,8 @@ export interface CaptureImage {
   captureTime: string; // ISO string
   uploadStatus: UploadStatus;
   enhancementStatus: EnhancementStatus;
+  enhancementVerdict?: EnhancementVerdict | null;
+  enhancementReport?: string | null; // JSON string of the backend glare report
   qualityScore?: number;
   notes?: string;
   metadata?: string; // JSON string of camera metadata

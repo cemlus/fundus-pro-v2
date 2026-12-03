@@ -19,7 +19,7 @@ import { AIEnhancementService } from '../services/AIEnhancementService';
 import { UploadService } from '../services/UploadService';
 import { MediaLibraryService } from '../services/MediaLibraryService';
 import { FileService } from '../services/FileService';
-import { NativeModules } from 'react-native';
+import { getEnhancementBadge, parseGlareReport, formatPercent } from '../utils/enhancement';
 
 // We use inline require for expo-image-manipulator so it doesn't crash dev clients without the native module
 
@@ -72,6 +72,12 @@ const ImageReviewScreen = () => {
 
   const parsedMeta = parseMetadata();
 
+  // Honesty-gate verdict for the enhanced image (only meaningful once done)
+  const isFlagged =
+    capture.enhancementStatus === 'done' &&
+    (capture.enhancementVerdict === 'review' || capture.enhancementVerdict === 'reject');
+  const isRejected = isFlagged && capture.enhancementVerdict === 'reject';
+
   const handleEnhance = async () => {
     updateSessionCapture(capture.id, { enhancementStatus: 'queued' });
     await AIEnhancementService.queueEnhancement(capture.id, capture.rawImagePath);
@@ -83,7 +89,7 @@ const ImageReviewScreen = () => {
     Alert.alert('Cloud Queue', 'Image queued for background cloud synchronization.');
   };
 
-  const handleExport = async () => {
+  const doExport = async () => {
     setExporting(true);
     try {
       await MediaLibraryService.exportToGallery(currentImagePath);
@@ -93,6 +99,24 @@ const ImageReviewScreen = () => {
     } finally {
       setExporting(false);
     }
+  };
+
+  const handleExport = () => {
+    // Once in the phone gallery the image loses its in-app warning — confirm first.
+    if (activeTab === 'enhanced' && isFlagged) {
+      Alert.alert(
+        'Export Flagged Image?',
+        isRejected
+          ? 'This enhanced image was REJECTED by the glare check: a large or central region was reconstructed by inpainting and is not real retina. It will be exported without this warning.'
+          : 'This enhanced image needs review: a sizeable region was reconstructed by inpainting. It will be exported without this warning.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Export Anyway', style: 'destructive', onPress: doExport },
+        ]
+      );
+      return;
+    }
+    doExport();
   };
 
   const applyManipulation = async (actions: any[]) => {
@@ -151,8 +175,14 @@ const ImageReviewScreen = () => {
       : `file://${currentImagePath}`;
 
   const eyeLabel = capture.eyeSide === 'left' ? 'OS — Left Eye' : 'OD — Right Eye';
-  const enhancementBadgeStatus =
-    capture.enhancementStatus === 'done' ? 'enhanced' : capture.enhancementStatus;
+  const enhancementBadge = getEnhancementBadge(capture);
+  const glareReport = parseGlareReport(capture);
+  const verdictColor = isRejected ? theme.colors.danger : theme.colors.warning;
+  const enhancedOverlayLabel = isRejected
+    ? 'AI ENHANCED — REJECTED'
+    : isFlagged
+    ? 'AI ENHANCED — NEEDS REVIEW'
+    : 'AI ENHANCED VIEW';
 
   return (
     <ScrollView
@@ -165,9 +195,44 @@ const ImageReviewScreen = () => {
           title="Fundus Image Review"
           subtitle={eyeLabel}
           accentColor={theme.colors.primary}
-          rightElement={<StatusBadge status={enhancementBadgeStatus} size="sm" />}
+          rightElement={
+            <StatusBadge status={enhancementBadge.status} label={enhancementBadge.label} size="sm" />
+          }
         />
       </Animated.View>
+
+      {/* Glare honesty-gate warning */}
+      {isFlagged && (
+        <Animated.View
+          entering={FadeInDown.delay(50).duration(400)}
+          style={[
+            styles.warningBanner,
+            {
+              borderColor: verdictColor,
+              backgroundColor: isRejected ? 'rgba(239, 68, 68, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+              borderRadius: theme.radii.md,
+            },
+          ]}
+        >
+          <Text style={[styles.warningTitle, { color: verdictColor }]}>
+            {isRejected
+              ? '⚠️ Enhanced image rejected — not for diagnosis'
+              : '⚠️ Enhanced image needs review'}
+          </Text>
+          <Text style={[styles.warningBody, { color: theme.colors.text }]}>
+            {isRejected
+              ? 'Glare covered too much of the retina (or the macula) to repair honestly. Parts of the AI-enhanced image were reconstructed by inpainting and are not real retinal detail. Use the RAW image or recapture this eye.'
+              : 'A sizeable glare region was reconstructed by inpainting. Compare against the RAW image before relying on detail in the repaired area.'}
+          </Text>
+          {glareReport && (
+            <Text style={[styles.warningStats, { color: theme.colors.textSecondary }]}>
+              Glare repaired: {formatPercent(glareReport.core_frac)} of disc • Macular zone:{' '}
+              {formatPercent(glareReport.macula_frac)}
+              {glareReport.reason ? `\n${glareReport.reason}` : ''}
+            </Text>
+          )}
+        </Animated.View>
+      )}
 
       {/* RAW vs AI-Enhanced Toggle Tabs */}
       <Animated.View
@@ -221,7 +286,7 @@ const ImageReviewScreen = () => {
               { color: activeTab === 'enhanced' ? theme.colors.text : theme.colors.textSecondary },
             ]}
           >
-            ✨ AI-Enhanced {capture.enhancedImagePath ? '' : '(Not Run)'}
+            {isFlagged ? '⚠️' : '✨'} AI-Enhanced {capture.enhancedImagePath ? '' : '(Not Run)'}
           </Text>
         </TouchableOpacity>
       </Animated.View>
@@ -237,12 +302,18 @@ const ImageReviewScreen = () => {
                 {
                   backgroundColor: theme.colors.glassHeaderBg,
                   borderRadius: theme.radii.sm,
-                  borderColor: theme.colors.borderLight,
+                  borderColor:
+                    activeTab === 'enhanced' && isFlagged ? verdictColor : theme.colors.borderLight,
                 },
               ]}
             >
-              <Text style={[styles.viewBadgeText, { color: theme.colors.text }]}>
-                {activeTab === 'enhanced' ? 'AI ENHANCED VIEW' : 'RAW OPTICAL CAPTURE'}
+              <Text
+                style={[
+                  styles.viewBadgeText,
+                  { color: activeTab === 'enhanced' && isFlagged ? verdictColor : theme.colors.text },
+                ]}
+              >
+                {activeTab === 'enhanced' ? enhancedOverlayLabel : 'RAW OPTICAL CAPTURE'}
               </Text>
             </View>
           </View>
@@ -341,10 +412,22 @@ const ImageReviewScreen = () => {
       <Animated.View entering={FadeInDown.delay(350).duration(400)} style={styles.metricsRow}>
         <MetricCard
           label="Enhancement"
-          value={capture.enhancementStatus.toUpperCase()}
-          subtitle={capture.enhancedImagePath ? 'Enhanced Image Available' : 'Standard Raw'}
+          value={
+            isRejected ? 'REJECTED' : isFlagged ? 'REVIEW' : capture.enhancementStatus.toUpperCase()
+          }
+          subtitle={
+            isFlagged
+              ? 'Inpainted region — see warning'
+              : capture.enhancedImagePath
+              ? 'Enhanced Image Available'
+              : 'Standard Raw'
+          }
           accentColor={
-            capture.enhancementStatus === 'done' ? theme.colors.secondary : theme.colors.primary
+            isFlagged
+              ? verdictColor
+              : capture.enhancementStatus === 'done'
+              ? theme.colors.secondary
+              : theme.colors.primary
           }
           style={styles.flexMetric}
         />
@@ -457,6 +540,25 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   centerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
   content: { paddingBottom: 40 },
+  warningBanner: {
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 16,
+  },
+  warningTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  warningBody: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  warningStats: {
+    fontSize: 11,
+    marginTop: 8,
+    fontWeight: '600',
+  },
   tabContainer: {
     flexDirection: 'row',
     borderWidth: 1,

@@ -16,6 +16,7 @@ import {
   EmptyState,
 } from '../components';
 import { EyeSide } from '../models/types';
+import { getEnhancementBadge } from '../utils/enhancement';
 
 const SessionScreen = () => {
   const navigation = useNavigation<AppNavigationProp>();
@@ -159,12 +160,10 @@ const SessionScreen = () => {
                   variant="default"
                   title={`Capture #${index + 1} — ${isLeft ? 'Left Eye (OS)' : 'Right Eye (OD)'}`}
                   subtitle={`Recorded at ${new Date(capture.captureTime).toLocaleTimeString()}`}
-                  headerRight={
-                    <StatusBadge
-                      status={capture.enhancementStatus === 'done' ? 'enhanced' : capture.enhancementStatus}
-                      size="sm"
-                    />
-                  }
+                  headerRight={(() => {
+                    const badge = getEnhancementBadge(capture);
+                    return <StatusBadge status={badge.status} label={badge.label} size="sm" />;
+                  })()}
                   footer={
                     <View style={styles.captureFooter}>
                       <StatusBadge

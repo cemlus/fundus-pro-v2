@@ -53,6 +53,8 @@ class DatabaseService {
           captureTime TEXT NOT NULL,
           uploadStatus TEXT NOT NULL,
           enhancementStatus TEXT NOT NULL,
+          enhancementVerdict TEXT,
+          enhancementReport TEXT,
           qualityScore REAL,
           notes TEXT,
           metadata TEXT,
@@ -88,6 +90,17 @@ class DatabaseService {
    * CREATE TABLE IF NOT EXISTS never adds columns to an existing table.
    */
   private async migrate(db: SQLite.SQLiteDatabase): Promise<void> {
+    const captureCols = await db.getAllAsync<{ name: string }>(
+      `PRAGMA table_info(captures)`
+    );
+    const names = new Set(captureCols.map(c => c.name));
+    if (!names.has('enhancementVerdict')) {
+      await db.execAsync(`ALTER TABLE captures ADD COLUMN enhancementVerdict TEXT`);
+    }
+    if (!names.has('enhancementReport')) {
+      await db.execAsync(`ALTER TABLE captures ADD COLUMN enhancementReport TEXT`);
+    }
+
     // Older builds stored a blank MRN as '' instead of NULL. Since patientId is
     // UNIQUE, a second blank MRN collided with the first. Normalise to NULL.
     await db.runAsync(
@@ -238,11 +251,13 @@ class DatabaseService {
         captureTime,
         uploadStatus,
         enhancementStatus,
+        enhancementVerdict,
+        enhancementReport,
         qualityScore,
         notes,
         metadata
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       image.id,
       image.sessionId,
       image.patientId,
@@ -252,6 +267,8 @@ class DatabaseService {
       image.captureTime,
       image.uploadStatus,
       image.enhancementStatus,
+      image.enhancementVerdict ?? null,
+      image.enhancementReport ?? null,
       image.qualityScore ?? null,
       image.notes ?? null,
       image.metadata ?? null
