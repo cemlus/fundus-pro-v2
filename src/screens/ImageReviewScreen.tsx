@@ -13,6 +13,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   EmptyState,
+  ClassificationCard,
 } from '../components';
 import { useAppStore } from '../store/useAppStore';
 import { AIEnhancementService } from '../services/AIEnhancementService';
@@ -333,6 +334,11 @@ const ImageReviewScreen = () => {
         </MedicalCard>
       </Animated.View>
 
+      {/* AI Disease Classification */}
+      <Animated.View entering={FadeInDown.delay(225).duration(400)}>
+        <ClassificationCard capture={capture} onRun={handleEnhance} />
+      </Animated.View>
+
       {/* Image Editing Tools */}
       <Animated.View entering={FadeInDown.delay(250).duration(400)}>
         <SectionHeader
@@ -517,7 +523,7 @@ const ImageReviewScreen = () => {
         <MedicalCard variant="glass" style={styles.actionSheetCard}>
           {capture.enhancementStatus !== 'done' && (
             <SecondaryButton
-              title="Run AI Contrast & Clarity Enhancement"
+              title="Run Glare Removal & AI Classification"
               variant="surface"
               onPress={handleEnhance}
               icon={<Text style={{ fontSize: 16 }}>✨</Text>}

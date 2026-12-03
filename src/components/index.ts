@@ -9,6 +9,7 @@ export * from './EmptyState';
 export * from './LoadingState';
 export * from './StatusBadge';
 export * from './MetricCard';
+export * from './ClassificationCard';
 
 // Legacy components backwards-compatibility
 export * from './Button';

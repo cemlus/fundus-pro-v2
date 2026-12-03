@@ -15,9 +15,18 @@ import {
   StatusBadge,
   EmptyState,
 } from '../components';
-import { EyeSide } from '../models/types';
-import { getEnhancementBadge } from '../utils/enhancement';
+import { CaptureImage, EyeSide } from '../models/types';
+import { getEnhancementBadge, parseClassification, formatPercent } from '../utils/enhancement';
 import { importFromGallery } from '../services/CaptureService';
+
+/** " • Glaucoma 87.2%" for the capture list, or '' when there is no prediction. */
+const classificationSummary = (capture: CaptureImage): string => {
+  const c = parseClassification(capture);
+  if (!c) return '';
+  if (c.status === 'skipped') return ' • Not classified (glare)';
+  if (c.status !== 'done' || !c.top) return '';
+  return ` • ${c.top} ${formatPercent(c.topProb)}${c.uncertain ? ' (uncertain)' : ''}`;
+};
 
 const SessionScreen = () => {
   const navigation = useNavigation<AppNavigationProp>();
@@ -192,7 +201,7 @@ const SessionScreen = () => {
                 <MedicalCard
                   variant="default"
                   title={`Capture #${index + 1} — ${isLeft ? 'Left Eye (OS)' : 'Right Eye (OD)'}`}
-                  subtitle={`Recorded at ${new Date(capture.captureTime).toLocaleTimeString()}`}
+                  subtitle={`Recorded at ${new Date(capture.captureTime).toLocaleTimeString()}${classificationSummary(capture)}`}
                   headerRight={(() => {
                     const badge = getEnhancementBadge(capture);
                     return <StatusBadge status={badge.status} label={badge.label} size="sm" />;

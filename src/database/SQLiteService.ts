@@ -55,6 +55,7 @@ class DatabaseService {
           enhancementStatus TEXT NOT NULL,
           enhancementVerdict TEXT,
           enhancementReport TEXT,
+          classification TEXT,
           qualityScore REAL,
           notes TEXT,
           metadata TEXT,
@@ -99,6 +100,9 @@ class DatabaseService {
     }
     if (!names.has('enhancementReport')) {
       await db.execAsync(`ALTER TABLE captures ADD COLUMN enhancementReport TEXT`);
+    }
+    if (!names.has('classification')) {
+      await db.execAsync(`ALTER TABLE captures ADD COLUMN classification TEXT`);
     }
 
     // Older builds stored a blank MRN as '' instead of NULL. Since patientId is
@@ -253,11 +257,12 @@ class DatabaseService {
         enhancementStatus,
         enhancementVerdict,
         enhancementReport,
+        classification,
         qualityScore,
         notes,
         metadata
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       image.id,
       image.sessionId,
       image.patientId,
@@ -269,6 +274,7 @@ class DatabaseService {
       image.enhancementStatus,
       image.enhancementVerdict ?? null,
       image.enhancementReport ?? null,
+      image.classification ?? null,
       image.qualityScore ?? null,
       image.notes ?? null,
       image.metadata ?? null
