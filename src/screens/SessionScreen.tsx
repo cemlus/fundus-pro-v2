@@ -34,7 +34,7 @@ const SessionScreen = () => {
   const rightCaptures = captures.filter((c) => c.eyeSide === 'right');
 
   const startCamera = () => {
-    navigation.navigate('Camera', { sessionId: session.id });
+    navigation.navigate('Camera', { sessionId: session.id, eyeSide: selectedEye });
   };
 
   const endSession = () => {

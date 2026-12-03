@@ -44,7 +44,7 @@ const CameraScreen = () => {
   const isFocused = useIsFocused();
   const navigation = useNavigation<AppNavigationProp>();
   const route = useRoute<RouteProp<RootStackParamList, 'Camera'>>();
-  const { sessionId } = route.params;
+  const { sessionId, eyeSide: initialEye } = route.params;
   const { theme } = useTheme();
 
   const session = useAppStore((state) => state.currentSession);
@@ -59,7 +59,8 @@ const CameraScreen = () => {
   const minZoom = device?.minZoom ?? 1;
   const maxZoom = device ? Math.min(device.maxZoom ?? 5, 5) : 5;
 
-  const [selectedEye, setSelectedEye] = useState<EyeSide>('left');
+  // Start on the eye chosen in the Session screen; the dock toggle can still change it.
+  const [selectedEye, setSelectedEye] = useState<EyeSide>(initialEye ?? 'left');
   const [isCapturing, setIsCapturing] = useState(false);
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [zoom, setZoom] = useState(1);
