@@ -14,7 +14,7 @@ import {
 } from '../components';
 import { EyeSide } from '../models/types';
 import { useAppStore } from '../store/useAppStore';
-import { dbService } from '../database/SQLiteService';
+import { dbService, isUniqueConstraintError } from '../database/SQLiteService';
 
 const PatientDetailsScreen = () => {
   const navigation = useNavigation<AppNavigationProp>();
@@ -30,7 +30,12 @@ const PatientDetailsScreen = () => {
   const [notes, setNotes] = useState('');
   const [targetEye, setTargetEye] = useState<EyeSide>('left');
 
-  const [errors, setErrors] = useState<{ name?: string; gender?: string; dob?: string }>({});
+  const [errors, setErrors] = useState<{
+    name?: string;
+    gender?: string;
+    dob?: string;
+    patientId?: string;
+  }>({});
   const [loading, setLoading] = useState(false);
 
   const validate = (): boolean => {
@@ -61,8 +66,9 @@ const PatientDetailsScreen = () => {
         name: name.trim(),
         gender: gender.trim(),
         dob: dob.trim(),
-        patientId: patientIdOpt.trim(),
-        notes: notes.trim(),
+        // Blank optional fields are undefined (stored as NULL), never ''.
+        patientId: patientIdOpt.trim() || undefined,
+        notes: notes.trim() || undefined,
         createdAt: new Date().toISOString(),
       };
 
@@ -82,6 +88,14 @@ const PatientDetailsScreen = () => {
       navigation.replace('Session', { sessionId: sId });
     } catch (error) {
       console.error(error);
+      if (isUniqueConstraintError(error)) {
+        setErrors((prev) => ({ ...prev, patientId: 'This MRN / ID is already registered' }));
+        Alert.alert(
+          'Duplicate Patient ID',
+          `A patient with MRN / ID "${patientIdOpt.trim()}" already exists. Open that patient from History, or use a different ID.`
+        );
+        return;
+      }
       Alert.alert('Error', 'Failed to save patient record. Please try again.');
     } finally {
       setLoading(false);
@@ -150,8 +164,12 @@ const PatientDetailsScreen = () => {
           <Input
             label="Medical Record Number / ID (Optional)"
             value={patientIdOpt}
-            onChangeText={setPatientIdOpt}
+            onChangeText={(text) => {
+              setPatientIdOpt(text);
+              if (errors.patientId) setErrors((prev) => ({ ...prev, patientId: undefined }));
+            }}
             placeholder="e.g. MRN-948201"
+            error={errors.patientId}
           />
         </MedicalCard>
       </Animated.View>
