@@ -100,22 +100,6 @@ export const ClassificationCard: React.FC<ClassificationCardProps> = ({ capture,
         </Text>
 
 
-        {result.uncertain && (
-          <Text style={[styles.note, { color: theme.colors.warning }]}>
-            Low confidence (below 60%): the models are not sure. Treat as inconclusive.
-          </Text>
-        )}
-        {result.caution && (
-          <Text style={[styles.note, { color: theme.colors.warning }]}>
-            This image needed a large glare repair. Compare with the RAW image before relying on it.
-          </Text>
-        )}
-        {result.modelsAgree === false && (
-          <Text style={[styles.note, { color: theme.colors.textSecondary }]}>
-            The ensemble's models disagree on the top class.
-          </Text>
-        )}
-
         <View style={styles.bars}>
           {ranked.map((cls) => {
             const p = probs?.[cls] ?? 0;
@@ -172,7 +156,6 @@ const styles = StyleSheet.create({
   message: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
   topLabel: { fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5 },
   topClass: { fontSize: 20, fontWeight: '800', marginTop: 2, marginBottom: 6 },
-  note: { fontSize: 12, lineHeight: 17, marginBottom: 4 },
   bars: { marginTop: 10 },
   barRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   barLabel: { width: 128, fontSize: 12, fontWeight: '600' },
