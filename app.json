@@ -42,7 +42,8 @@
           "savePhotosPermission": "Allow Fundus Pro to save captured fundus images to your photo gallery.",
           "isAccessMediaLocationEnabled": true
         }
-      ]
+      ],
+      "expo-status-bar"
     ]
   }
 }
