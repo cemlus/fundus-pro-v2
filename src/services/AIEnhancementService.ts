@@ -4,6 +4,9 @@ import { useAppStore } from '../store/useAppStore';
 import { getApiBaseUrl } from '../constants/config';
 import { EnhancementVerdict } from '../models/types';
 
+/** Glare removal (~10 s) + 3-model CPU classification (~20 s), with headroom. */
+const ANALYZE_TIMEOUT_MS = 180_000;
+
 const parseVerdict = (status: unknown): EnhancementVerdict | null =>
   status === 'ok' || status === 'review' || status === 'reject' ? status : null;
 
@@ -48,11 +51,25 @@ export class AIEnhancementService {
       // of the cleaned image (skipped server-side when the gate rejects it).
       const apiUrl = `${getApiBaseUrl()}/api/analyze`;
       console.log(`Sending ${imageId} for analysis to ${apiUrl}`);
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64: base64 }),
-      });
+      // Fail with a clear message instead of hanging until the network drops it.
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), ANALYZE_TIMEOUT_MS);
+      let response: Response;
+      try {
+        response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageBase64: base64 }),
+          signal: controller.signal,
+        });
+      } catch (e) {
+        if (controller.signal.aborted) {
+          throw new Error(`Analysis timed out after ${ANALYZE_TIMEOUT_MS / 1000}s (backend too slow or busy)`);
+        }
+        throw e;
+      } finally {
+        clearTimeout(timeout);
+      }
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));

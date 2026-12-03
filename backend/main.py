@@ -1,3 +1,4 @@
+import os
 import sys
 import base64
 from contextlib import asynccontextmanager
@@ -39,6 +40,12 @@ class AnalyzeResponse(EnhanceResponse):
     classification: dict
 
 
+# Deglare cost grows steeply with resolution (measured on the dev laptop:
+# 4000x3000 -> 382 s, 2000x1500 -> 27 s, 1200x900 -> 5 s). Its parameters are
+# all fractions of the disc diameter, so a smaller working copy gives the same
+# result; the classifier works at 512 px anyway. The phone keeps the original.
+MAX_SIDE = int(os.environ.get("ANALYZE_MAX_SIDE", "1600"))
+
 
 def _decode(image_base64: str) -> np.ndarray:
     try:
@@ -48,6 +55,10 @@ def _decode(image_base64: str) -> np.ndarray:
     bgr = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
     if bgr is None:
         raise HTTPException(status_code=400, detail="Invalid image data")
+    h, w = bgr.shape[:2]
+    if MAX_SIDE > 0 and max(h, w) > MAX_SIDE:
+        s = MAX_SIDE / max(h, w)
+        bgr = cv2.resize(bgr, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
     return bgr
 
 
