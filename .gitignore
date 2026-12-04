@@ -42,3 +42,8 @@ yarn-error.*
 /android
 venv
 __pycache__
+
+# model weights (large; also keeps them out of EAS build uploads)
+outputs_v2.zip
+backend/models/
+*.pt

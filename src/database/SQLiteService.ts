@@ -53,6 +53,9 @@ class DatabaseService {
           captureTime TEXT NOT NULL,
           uploadStatus TEXT NOT NULL,
           enhancementStatus TEXT NOT NULL,
+          enhancementVerdict TEXT,
+          enhancementReport TEXT,
+          classification TEXT,
           qualityScore REAL,
           notes TEXT,
           metadata TEXT,
@@ -71,6 +74,8 @@ class DatabaseService {
         );
       `);
 
+        await this.migrate(this.db);
+
         console.log('SQLite database initialized successfully.');
       } catch (err) {
         console.error('Failed to initialize SQLite database:', err);
@@ -79,6 +84,32 @@ class DatabaseService {
     })();
 
     return this.initPromise;
+  }
+
+  /**
+   * Schema migrations for databases created by older app versions.
+   * CREATE TABLE IF NOT EXISTS never adds columns to an existing table.
+   */
+  private async migrate(db: SQLite.SQLiteDatabase): Promise<void> {
+    const captureCols = await db.getAllAsync<{ name: string }>(
+      `PRAGMA table_info(captures)`
+    );
+    const names = new Set(captureCols.map(c => c.name));
+    if (!names.has('enhancementVerdict')) {
+      await db.execAsync(`ALTER TABLE captures ADD COLUMN enhancementVerdict TEXT`);
+    }
+    if (!names.has('enhancementReport')) {
+      await db.execAsync(`ALTER TABLE captures ADD COLUMN enhancementReport TEXT`);
+    }
+    if (!names.has('classification')) {
+      await db.execAsync(`ALTER TABLE captures ADD COLUMN classification TEXT`);
+    }
+
+    // Older builds stored a blank MRN as '' instead of NULL. Since patientId is
+    // UNIQUE, a second blank MRN collided with the first. Normalise to NULL.
+    await db.runAsync(
+      `UPDATE patients SET patientId = NULL WHERE patientId IS NOT NULL AND TRIM(patientId) = ''`
+    );
   }
 
   private async getDb(): Promise<SQLite.SQLiteDatabase> {
@@ -93,23 +124,38 @@ class DatabaseService {
   // Patients
   // ------------------------------------------------------------------
 
+  /**
+   * Inserts a new patient. Plain INSERT (not INSERT OR REPLACE): with
+   * OR REPLACE, a UNIQUE collision on patientId (MRN) silently DELETES the
+   * existing patient row. A duplicate MRN now throws; check with
+   * isUniqueConstraintError() at the call site.
+   */
   async addPatient(patient: Patient): Promise<void> {
     const db = await this.getDb();
 
+    // Blank MRN must be NULL — UNIQUE allows many NULLs but only one ''.
+    const mrn = patient.patientId?.trim() || null;
+    const notes = patient.notes?.trim() || null;
+
     await db.runAsync(
-      `INSERT OR REPLACE INTO patients
+      `INSERT INTO patients
       (id, name, gender, dob, patientId, notes, createdAt)
       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       patient.id,
       patient.name,
       patient.gender,
       patient.dob,
-      patient.patientId ?? null,
-      patient.notes ?? null,
+      mrn,
+      notes,
       patient.createdAt
     );
 
-    console.log(`Successfully added/replaced patient ${patient.id}.`);
+    console.log(`Successfully added patient ${patient.id}.`);
+  }
+
+  static isUniqueConstraintError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err);
+    return /UNIQUE constraint failed/i.test(msg);
   }
 
   async getPatients(): Promise<Patient[]> {
@@ -209,11 +255,14 @@ class DatabaseService {
         captureTime,
         uploadStatus,
         enhancementStatus,
+        enhancementVerdict,
+        enhancementReport,
+        classification,
         qualityScore,
         notes,
         metadata
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       image.id,
       image.sessionId,
       image.patientId,
@@ -223,6 +272,9 @@ class DatabaseService {
       image.captureTime,
       image.uploadStatus,
       image.enhancementStatus,
+      image.enhancementVerdict ?? null,
+      image.enhancementReport ?? null,
+      image.classification ?? null,
       image.qualityScore ?? null,
       image.notes ?? null,
       image.metadata ?? null
@@ -354,3 +406,4 @@ class DatabaseService {
 }
 
 export const dbService = new DatabaseService();
+export const isUniqueConstraintError = DatabaseService.isUniqueConstraintError;

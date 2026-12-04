@@ -13,13 +13,13 @@ import {
   PrimaryButton,
   SecondaryButton,
   EmptyState,
+  ClassificationCard,
 } from '../components';
 import { useAppStore } from '../store/useAppStore';
 import { AIEnhancementService } from '../services/AIEnhancementService';
 import { UploadService } from '../services/UploadService';
 import { MediaLibraryService } from '../services/MediaLibraryService';
 import { FileService } from '../services/FileService';
-import { NativeModules } from 'react-native';
 
 // We use inline require for expo-image-manipulator so it doesn't crash dev clients without the native module
 
@@ -71,6 +71,8 @@ const ImageReviewScreen = () => {
   };
 
   const parsedMeta = parseMetadata();
+  // Captures made before gallery import existed have no `source`: treat as camera.
+  const isGalleryImport = parsedMeta?.source === 'gallery';
 
   const handleEnhance = async () => {
     updateSessionCapture(capture.id, { enhancementStatus: 'queued' });
@@ -151,6 +153,7 @@ const ImageReviewScreen = () => {
       : `file://${currentImagePath}`;
 
   const eyeLabel = capture.eyeSide === 'left' ? 'OS — Left Eye' : 'OD — Right Eye';
+  // Plain enhancement status: the glare verdict is deliberately not shown here.
   const enhancementBadgeStatus =
     capture.enhancementStatus === 'done' ? 'enhanced' : capture.enhancementStatus;
 
@@ -165,7 +168,9 @@ const ImageReviewScreen = () => {
           title="Fundus Image Review"
           subtitle={eyeLabel}
           accentColor={theme.colors.primary}
-          rightElement={<StatusBadge status={enhancementBadgeStatus} size="sm" />}
+          rightElement={
+            <StatusBadge status={enhancementBadgeStatus} size="sm" />
+          }
         />
       </Animated.View>
 
@@ -241,7 +246,12 @@ const ImageReviewScreen = () => {
                 },
               ]}
             >
-              <Text style={[styles.viewBadgeText, { color: theme.colors.text }]}>
+              <Text
+                style={[
+                  styles.viewBadgeText,
+                  { color: theme.colors.text },
+                ]}
+              >
                 {activeTab === 'enhanced' ? 'AI ENHANCED VIEW' : 'RAW OPTICAL CAPTURE'}
               </Text>
             </View>
@@ -258,6 +268,11 @@ const ImageReviewScreen = () => {
             </Text>
           </View>
         </MedicalCard>
+      </Animated.View>
+
+      {/* AI Disease Classification */}
+      <Animated.View entering={FadeInDown.delay(225).duration(400)}>
+        <ClassificationCard capture={capture} onRun={handleEnhance} />
       </Animated.View>
 
       {/* Image Editing Tools */}
@@ -342,9 +357,15 @@ const ImageReviewScreen = () => {
         <MetricCard
           label="Enhancement"
           value={capture.enhancementStatus.toUpperCase()}
-          subtitle={capture.enhancedImagePath ? 'Enhanced Image Available' : 'Standard Raw'}
+          subtitle={
+            capture.enhancedImagePath
+              ? 'Enhanced Image Available'
+              : 'Standard Raw'
+          }
           accentColor={
-            capture.enhancementStatus === 'done' ? theme.colors.secondary : theme.colors.primary
+            capture.enhancementStatus === 'done'
+              ? theme.colors.secondary
+              : theme.colors.primary
           }
           style={styles.flexMetric}
         />
@@ -378,15 +399,40 @@ const ImageReviewScreen = () => {
                 <Text style={[styles.metaVal, { color: theme.colors.text }]}>{parsedMeta.patientId}</Text>
               </View>
               <View style={styles.metaItem}>
-                <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Zoom Level</Text>
-                <Text style={[styles.metaVal, { color: theme.colors.text }]}>{parsedMeta.zoomLevel}x</Text>
-              </View>
-              <View style={styles.metaItem}>
-                <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Torch Mode</Text>
+                <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Source</Text>
                 <Text style={[styles.metaVal, { color: theme.colors.text }]}>
-                  {parsedMeta.torchMode?.toUpperCase()}
+                  {isGalleryImport ? 'Gallery import' : 'In-app camera'}
                 </Text>
               </View>
+              {isGalleryImport ? (
+                <>
+                  <View style={styles.metaItem}>
+                    <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Original File</Text>
+                    <Text style={[styles.metaVal, { color: theme.colors.text }]} numberOfLines={1} ellipsizeMode="middle">
+                      {parsedMeta.originalFileName || '—'}
+                    </Text>
+                  </View>
+                  <View style={styles.metaItem}>
+                    <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Originally Taken</Text>
+                    <Text style={[styles.metaVal, { color: theme.colors.text }]}>
+                      {parsedMeta.originalTakenAt || 'Unknown'}
+                    </Text>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.metaItem}>
+                    <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Zoom Level</Text>
+                    <Text style={[styles.metaVal, { color: theme.colors.text }]}>{parsedMeta.zoomLevel}x</Text>
+                  </View>
+                  <View style={styles.metaItem}>
+                    <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Torch Mode</Text>
+                    <Text style={[styles.metaVal, { color: theme.colors.text }]}>
+                      {parsedMeta.torchMode?.toUpperCase()}
+                    </Text>
+                  </View>
+                </>
+              )}
               <View style={styles.metaItem}>
                 <Text style={[styles.metaLabel, { color: theme.colors.textMuted }]}>Device Hardware</Text>
                 <Text style={[styles.metaVal, { color: theme.colors.text }]}>{parsedMeta.deviceModel}</Text>
@@ -407,7 +453,7 @@ const ImageReviewScreen = () => {
         <MedicalCard variant="glass" style={styles.actionSheetCard}>
           {capture.enhancementStatus !== 'done' && (
             <SecondaryButton
-              title="Run AI Contrast & Clarity Enhancement"
+              title="Run Glare Removal & AI Classification"
               variant="surface"
               onPress={handleEnhance}
               icon={<Text style={{ fontSize: 16 }}>✨</Text>}

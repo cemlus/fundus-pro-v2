@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Alert } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, SlideInRight } from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
 import { AppNavigationProp } from '../navigation/types';
@@ -15,7 +15,18 @@ import {
   StatusBadge,
   EmptyState,
 } from '../components';
-import { EyeSide } from '../models/types';
+import { CaptureImage, EyeSide } from '../models/types';
+import { parseClassification, formatPercent } from '../utils/enhancement';
+import { importFromGallery } from '../services/CaptureService';
+
+/** " • Glaucoma 87.2%" for the capture list, or '' when there is no prediction. */
+const classificationSummary = (capture: CaptureImage): string => {
+  const c = parseClassification(capture);
+  if (!c) return '';
+  if (c.status === 'skipped') return ' • Not classified (glare)';
+  if (c.status !== 'done' || !c.top) return '';
+  return ` • ${c.top} ${formatPercent(c.topProb)}${c.uncertain ? ' (uncertain)' : ''}`;
+};
 
 const SessionScreen = () => {
   const navigation = useNavigation<AppNavigationProp>();
@@ -26,6 +37,7 @@ const SessionScreen = () => {
   const captures = useAppStore((state) => state.sessionCaptures);
 
   const [selectedEye, setSelectedEye] = useState<EyeSide>('left');
+  const [importing, setImporting] = useState(false);
 
   if (!patient || !session) return null;
 
@@ -33,7 +45,27 @@ const SessionScreen = () => {
   const rightCaptures = captures.filter((c) => c.eyeSide === 'right');
 
   const startCamera = () => {
-    navigation.navigate('Camera', { sessionId: session.id });
+    navigation.navigate('Camera', { sessionId: session.id, eyeSide: selectedEye });
+  };
+
+  const handleImport = async () => {
+    if (importing) return;
+    setImporting(true);
+    try {
+      const imported = await importFromGallery({
+        sessionId: session.id,
+        patientId: session.patientId,
+        eyeSide: selectedEye,
+      });
+      if (imported) {
+        navigation.navigate('ImageReview', { imageId: imported.id });
+      }
+    } catch (error) {
+      console.error('Gallery import failed', error);
+      Alert.alert('Import Failed', 'Could not import the selected image. Please try again.');
+    } finally {
+      setImporting(false);
+    }
   };
 
   const endSession = () => {
@@ -98,6 +130,17 @@ const SessionScreen = () => {
             size="lg"
             icon={<Text style={{ color: theme.colors.text, fontSize: 20 }}>📷</Text>}
           />
+
+          <View style={{ height: theme.spacing.sm }} />
+
+          <SecondaryButton
+            title={`Import from Gallery — ${selectedEyeLabel}`}
+            variant="outline"
+            onPress={handleImport}
+            loading={importing}
+            disabled={importing}
+            icon={<Text style={{ fontSize: 16 }}>🖼</Text>}
+          />
         </MedicalCard>
       </Animated.View>
 
@@ -158,7 +201,7 @@ const SessionScreen = () => {
                 <MedicalCard
                   variant="default"
                   title={`Capture #${index + 1} — ${isLeft ? 'Left Eye (OS)' : 'Right Eye (OD)'}`}
-                  subtitle={`Recorded at ${new Date(capture.captureTime).toLocaleTimeString()}`}
+                  subtitle={`Recorded at ${new Date(capture.captureTime).toLocaleTimeString()}${classificationSummary(capture)}`}
                   headerRight={
                     <StatusBadge
                       status={capture.enhancementStatus === 'done' ? 'enhanced' : capture.enhancementStatus}

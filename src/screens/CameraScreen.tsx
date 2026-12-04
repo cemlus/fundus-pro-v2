@@ -33,10 +33,8 @@ import { AppNavigationProp, RootStackParamList } from '../navigation/types';
 import { useTheme } from '../theme';
 import { EyeSelector, PrimaryButton } from '../components';
 import { EyeSide } from '../models/types';
-import { FileService } from '../services/FileService';
-import { dbService } from '../database/SQLiteService';
 import { useAppStore } from '../store/useAppStore';
-import { AIEnhancementService } from '../services/AIEnhancementService';
+import { ingestCapture, importFromGallery } from '../services/CaptureService';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -44,11 +42,10 @@ const CameraScreen = () => {
   const isFocused = useIsFocused();
   const navigation = useNavigation<AppNavigationProp>();
   const route = useRoute<RouteProp<RootStackParamList, 'Camera'>>();
-  const { sessionId } = route.params;
+  const { sessionId, eyeSide: initialEye } = route.params;
   const { theme } = useTheme();
 
   const session = useAppStore((state) => state.currentSession);
-  const addSessionCapture = useAppStore((state) => state.addSessionCapture);
 
   const camera = useRef<any>(null);
   const photoOutput = usePhotoOutput();
@@ -59,8 +56,10 @@ const CameraScreen = () => {
   const minZoom = device?.minZoom ?? 1;
   const maxZoom = device ? Math.min(device.maxZoom ?? 5, 5) : 5;
 
-  const [selectedEye, setSelectedEye] = useState<EyeSide>('left');
+  // Start on the eye chosen in the Session screen; the dock toggle can still change it.
+  const [selectedEye, setSelectedEye] = useState<EyeSide>(initialEye ?? 'left');
   const [isCapturing, setIsCapturing] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [isTorchOn, setIsTorchOn] = useState(false);
@@ -150,7 +149,7 @@ const CameraScreen = () => {
   };
 
   const handleCapture = async () => {
-    if (!session || !device) return;
+    if (!session || !device || isImporting) return;
 
     setIsCapturing(true);
     try {
@@ -165,45 +164,21 @@ const CameraScreen = () => {
 
       const tempPath = photoFile?.filePath || (photoFile as any)?.path;
       if (!tempPath) throw new Error('Camera capture failed: Invalid photo output path');
-      const finalPath = FileService.generateRawFilePath(sessionId, selectedEye);
 
-      const moved = await FileService.moveFileToPermanentStorage(tempPath, finalPath);
-      if (!moved) {
-        throw new Error('Failed to move captured image to permanent storage.');
-      }
-
-      const currentPatient = useAppStore.getState().currentPatient;
-      const metadataPayload = {
-        patientId: session.patientId,
-        patientName: currentPatient?.name || 'Unknown',
-        patientDob: currentPatient?.dob || '',
-        patientGender: currentPatient?.gender || '',
-        sessionId,
-        eyeSide: selectedEye,
-        captureTime: new Date().toISOString(),
-        zoomLevel: zoom,
-        torchMode: isTorchOn ? 'on' : 'off',
-        flashMode,
-        deviceModel: device.name || 'Camera Device',
-      };
-
-
-      const newCapture = {
-        id: `img_${Date.now()}`,
+      const newCapture = await ingestCapture({
+        sourcePath: tempPath,
+        transfer: 'move',
         sessionId,
         patientId: session.patientId,
         eyeSide: selectedEye,
-        rawImagePath: finalPath,
-        captureTime: metadataPayload.captureTime,
-        uploadStatus: 'not_queued' as const,
-        enhancementStatus: 'not_started' as const,
-        metadata: JSON.stringify(metadataPayload),
-      };
-
-      await dbService.addCapturedImage(newCapture);
-      addSessionCapture(newCapture);
-
-      AIEnhancementService.queueEnhancement(newCapture.id, finalPath);
+        metadata: {
+          source: 'camera',
+          zoomLevel: zoom,
+          torchMode: isTorchOn ? 'on' : 'off',
+          flashMode,
+          deviceModel: device.name || 'Camera Device',
+        },
+      });
 
       navigation.replace('ImageReview', { imageId: newCapture.id });
     } catch (error) {
@@ -211,6 +186,26 @@ const CameraScreen = () => {
       Alert.alert('Error', 'Capture failed. Please try again.');
     } finally {
       setIsCapturing(false);
+    }
+  };
+
+  const handleGalleryImport = async () => {
+    if (!session || isCapturing || isImporting) return;
+    setIsImporting(true);
+    try {
+      const imported = await importFromGallery({
+        sessionId,
+        patientId: session.patientId,
+        eyeSide: selectedEye,
+      });
+      if (imported) {
+        navigation.replace('ImageReview', { imageId: imported.id });
+      }
+    } catch (error) {
+      console.error('Gallery import failed', error);
+      Alert.alert('Import Failed', 'Could not import the selected image. Please try again.');
+    } finally {
+      setIsImporting(false);
     }
   };
 
@@ -360,17 +355,31 @@ const CameraScreen = () => {
 
         {/* Reanimated Shutter Button Row */}
         <View style={styles.shutterRow}>
-          <View style={{ width: 60 }} />
+          <TouchableOpacity
+            style={[styles.galleryBtn, (isCapturing || isImporting) && styles.shutterDisabled]}
+            onPress={handleGalleryImport}
+            disabled={isCapturing || isImporting}
+            accessibilityLabel="Import from gallery"
+          >
+            {isImporting ? (
+              <ActivityIndicator size="small" color={theme.colors.primary} />
+            ) : (
+              <>
+                <Text style={styles.galleryBtnIcon}>🖼</Text>
+                <Text style={[styles.sessionCounterLabel, { color: theme.colors.textSecondary }]}>Gallery</Text>
+              </>
+            )}
+          </TouchableOpacity>
 
           <AnimatedPressable
-            onPress={isCapturing ? undefined : handleCapture}
+            onPress={isCapturing || isImporting ? undefined : handleCapture}
             onPressIn={handleShutterPressIn}
             onPressOut={handleShutterPressOut}
-            disabled={isCapturing}
+            disabled={isCapturing || isImporting}
             style={[
               styles.outerShutterRing,
               { borderColor: theme.colors.primary },
-              isCapturing && styles.shutterDisabled,
+              (isCapturing || isImporting) && styles.shutterDisabled,
               animatedShutterStyle,
             ]}
           >
@@ -533,6 +542,15 @@ const styles = StyleSheet.create({
     borderRadius: 30,
   },
   sessionCounterContainer: { width: 60, alignItems: 'center' },
+  galleryBtn: {
+    width: 60,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  galleryBtnIcon: { fontSize: 20 },
   sessionCounterNum: { fontSize: 16, fontWeight: 'bold' },
   sessionCounterLabel: { fontSize: 10 },
 });
